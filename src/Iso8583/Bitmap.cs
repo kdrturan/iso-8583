@@ -1,26 +1,34 @@
+using System.Text;
+
 namespace Iso8583;
 
 /// <summary>
-/// The primary bitmap: 64 bits that say which of the fields 1 to 64 the message carries, the leftmost bit being
-/// field 1. On the wire it is sixteen ASCII hex digits, right after the message type indicator.
+/// Which fields a message carries: the primary bitmap for the fields 1 to 64 and, when field 1 is set, a secondary
+/// bitmap for 65 to 128. Each is sixteen ASCII hex digits, the leftmost bit being the lowest field.
 /// </summary>
 /// <remarks>
-/// Field 1 is not data: its bit says that a secondary bitmap follows, for the fields 65 to 128. That is not read
-/// yet, and such a message is refused: its second bitmap would be taken for the first field.
+/// Fields 1 and 65 are not data. Field 1 says that the secondary bitmap follows, and <see cref="Of"/> sets it by
+/// itself. Field 65 would say that a third bitmap follows; that is not read, and such a message is refused.
 /// <c>default</c> is a bitmap with no fields.
 /// </remarks>
 public readonly record struct Bitmap
 {
-    /// <summary>Sixteen hex digits, four bits each.</summary>
-    public const int Length = 16;
-
+    private const int HalfLength = 16;
     private const int FirstField = 2;
-    private const int LastField = 64;
-    private const ulong SecondaryFollows = 1UL << 63;
+    private const int LastField = 128;
+    private const int TertiaryField = 65;
 
-    private readonly ulong _bits;
+    private static readonly UInt128 SecondaryFollows = UInt128.One << 127;
+    private static readonly UInt128 TertiaryFollows = UInt128.One << 63;
+    private static readonly UInt128 SecondaryFields = ulong.MaxValue;
 
-    private Bitmap(ulong bits) => _bits = bits;
+    // The primary bitmap is the upper 64 bits, the secondary the lower 64.
+    private readonly UInt128 _bits;
+
+    private Bitmap(UInt128 bits) => _bits = bits;
+
+    /// <summary>16 bytes, or 32 when a secondary bitmap follows.</summary>
+    public int Length => HasSecondary ? 2 * HalfLength : HalfLength;
 
     /// <summary>The fields that are present, in the order in which the message carries them.</summary>
     public IReadOnlyList<int> Fields
@@ -30,7 +38,7 @@ public readonly record struct Bitmap
             var fields = new List<int>();
             for (var number = FirstField; number <= LastField; number++)
             {
-                if (Contains(number))
+                if (IsDataField(number) && Contains(number))
                 {
                     fields.Add(number);
                 }
@@ -40,37 +48,99 @@ public readonly record struct Bitmap
         }
     }
 
+    private bool HasSecondary => (_bits & SecondaryFollows) != UInt128.Zero;
+
     /// <summary>The bitmap of a message that carries these fields, given in any order.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A field is not between 2 and 64.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A field is not between 2 and 128, or is 65.</exception>
     public static Bitmap Of(params ReadOnlySpan<int> fields)
     {
-        var bits = 0UL;
+        var bits = UInt128.Zero;
         foreach (var field in fields)
         {
             bits |= BitOf(field);
         }
 
+        if ((bits & SecondaryFields) != UInt128.Zero)
+        {
+            bits |= SecondaryFollows;
+        }
+
         return new Bitmap(bits);
     }
 
-    /// <exception cref="ArgumentOutOfRangeException">The field is not between 2 and 64.</exception>
-    public bool Contains(int field) => (_bits & BitOf(field)) != 0;
+    /// <exception cref="ArgumentOutOfRangeException">The field is not between 2 and 128, or is 65.</exception>
+    public bool Contains(int field) => (_bits & BitOf(field)) != UInt128.Zero;
 
-    /// <summary>Reads the sixteen hex digits that start at <paramref name="offset"/>.</summary>
+    /// <summary>Reads the bitmap that starts at <paramref name="offset"/>, and the secondary one if it follows.</summary>
     /// <exception cref="MessageFormatException">
-    /// There are fewer than sixteen bytes, one of them is not a hex digit, or a secondary bitmap follows.
+    /// The message ends inside a bitmap, a byte is not a hex digit, or a third bitmap follows.
     /// </exception>
     public static Bitmap Read(ReadOnlySpan<byte> message, int offset)
     {
+        var bits = (UInt128)ReadHalf(message, offset) << 64;
+        if ((bits & SecondaryFollows) != UInt128.Zero)
+        {
+            bits |= ReadHalf(message, offset + HalfLength);
+            if ((bits & TertiaryFollows) != UInt128.Zero)
+            {
+                throw new MessageFormatException("A third bitmap follows (field 65), and it is not read.", offset + HalfLength);
+            }
+        }
+
+        return new Bitmap(bits);
+    }
+
+    /// <summary>Writes the hex digits, in upper case: 16, or 32 with the secondary bitmap.</summary>
+    /// <returns>The number of bytes written, <see cref="Length"/>.</returns>
+    /// <exception cref="ArgumentException">The destination is shorter than <see cref="Length"/>.</exception>
+    public int WriteTo(Span<byte> destination)
+    {
+        if (destination.Length < Length)
+        {
+            throw new ArgumentException($"Writing this bitmap needs {Length} bytes.", nameof(destination));
+        }
+
+        WriteHalf((ulong)(_bits >> 64), destination);
+        if (HasSecondary)
+        {
+            WriteHalf((ulong)_bits, destination[HalfLength..]);
+        }
+
+        return Length;
+    }
+
+    public override string ToString()
+    {
+        Span<byte> buffer = stackalloc byte[2 * HalfLength];
+
+        return Encoding.ASCII.GetString(buffer[..WriteTo(buffer)]);
+    }
+
+    /// <summary>A field that can carry data: 2 to 128, except 65.</summary>
+    internal static bool IsDataField(int number) => number is >= FirstField and <= LastField and not TertiaryField;
+
+    // C# takes the shift count of a UInt128 modulo 128, so without the check field 129 would quietly be field 1.
+    private static UInt128 BitOf(int field)
+    {
+        if (!IsDataField(field))
+        {
+            throw new ArgumentOutOfRangeException(nameof(field), field, "A data field is between 2 and 128, and is not 65.");
+        }
+
+        return UInt128.One << (LastField - field);
+    }
+
+    private static ulong ReadHalf(ReadOnlySpan<byte> message, int offset)
+    {
         var source = message[offset..];
-        if (source.Length < Length)
+        if (source.Length < HalfLength)
         {
             throw new MessageFormatException(
-                $"A bitmap needs {Length} bytes, and only {source.Length} came.", message.Length);
+                $"A bitmap needs {HalfLength} bytes, and only {source.Length} came.", message.Length);
         }
 
         var bits = 0UL;
-        for (var i = 0; i < Length; i++)
+        for (var i = 0; i < HalfLength; i++)
         {
             var b = source[i];
             var digit = b switch
@@ -84,42 +154,15 @@ public readonly record struct Bitmap
             bits = (bits << 4) | (uint)digit;
         }
 
-        if ((bits & SecondaryFollows) != 0)
-        {
-            throw new MessageFormatException("A secondary bitmap follows, and it is not read yet.", offset);
-        }
-
-        return new Bitmap(bits);
+        return bits;
     }
 
-    /// <summary>Writes the sixteen hex digits, in upper case.</summary>
-    /// <returns>The number of bytes written, always <see cref="Length"/>.</returns>
-    /// <exception cref="ArgumentException">The destination is shorter than sixteen bytes.</exception>
-    public int WriteTo(Span<byte> destination)
+    private static void WriteHalf(ulong bits, Span<byte> destination)
     {
-        if (destination.Length < Length)
-        {
-            throw new ArgumentException($"Writing a bitmap needs {Length} bytes.", nameof(destination));
-        }
-
-        var bits = _bits;
-        for (var i = Length - 1; i >= 0; i--)
+        for (var i = HalfLength - 1; i >= 0; i--)
         {
             destination[i] = "0123456789ABCDEF"u8[(int)(bits & 0xF)];
             bits >>= 4;
         }
-
-        return Length;
-    }
-
-    public override string ToString() => _bits.ToString("X16", System.Globalization.CultureInfo.InvariantCulture);
-
-    // C# takes a shift count modulo 64, so without the check field 65 would quietly be field 1.
-    private static ulong BitOf(int field)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(field, FirstField);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(field, LastField);
-
-        return 1UL << (LastField - field);
     }
 }

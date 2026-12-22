@@ -26,15 +26,29 @@ public sealed class FixedFieldTests
     }
 
     [Fact]
-    public void The_zeros_of_a_number_are_kept() => Amount.Read("000000003000949"u8, 0).ShouldBe("000000003000");
+    public void Reading_moves_the_offset_past_the_field()
+    {
+        var offset = 4;
+
+        Amount.Read("0110000000003000949"u8, ref offset).ShouldBe("000000003000");
+
+        offset.ShouldBe(16);
+    }
 
     [Fact]
-    public void The_spaces_that_fill_a_text_are_dropped() => Merchant.Read("MARKET 42      949"u8, 0).ShouldBe("MARKET 42");
+    public void The_zeros_of_a_number_are_kept() => ReadAt(Amount, "000000003000949"u8, 0).ShouldBe("000000003000");
+
+    [Fact]
+    public void The_spaces_that_fill_a_text_are_dropped() =>
+        ReadAt(Merchant, "MARKET 42      949"u8, 0).ShouldBe("MARKET 42");
 
     [Fact]
     public void A_blank_text_is_read_and_written_as_an_empty_one()
     {
-        ResponseCode.Read("  "u8, 0).ShouldBe("");
+        var offset = 0;
+
+        ResponseCode.Read("  "u8, ref offset).ShouldBe("");
+        offset.ShouldBe(2);
         Written(ResponseCode, "").ShouldBe("  ");
     }
 
@@ -66,22 +80,29 @@ public sealed class FixedFieldTests
     [InlineData("0110        3000", 4)] // spaces do not fill a number
     [InlineData("011000000000", 12)] // the message ends in the field
     public void What_cannot_be_read_is_named_by_its_position_in_the_message(string message, int position) =>
-        Should.Throw<MessageFormatException>(() => Amount.Read(Encoding.ASCII.GetBytes(message), 4))
+        Should.Throw<MessageFormatException>(() => ReadAt(Amount, Encoding.ASCII.GetBytes(message), 4))
             .Position.ShouldBe(position);
 
     [Fact]
     public void A_space_inside_an_alphanumeric_field_does_not_fill_it() =>
-        Should.Throw<MessageFormatException>(() => ResponseCode.Read(" 5"u8, 0)).Position.ShouldBe(0);
+        Should.Throw<MessageFormatException>(() => ReadAt(ResponseCode, " 5"u8, 0)).Position.ShouldBe(0);
 
     [Fact]
     public void A_byte_outside_ascii_is_refused_in_a_text() =>
-        Should.Throw<MessageFormatException>(() => Merchant.Read("MARKET \u00C7ARSI  "u8, 0)).Position.ShouldBe(7);
+        Should.Throw<MessageFormatException>(() => ReadAt(Merchant, "MARKET \u00C7ARSI  "u8, 0)).Position.ShouldBe(7);
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
     public void A_field_has_a_length(int length) =>
         Should.Throw<ArgumentOutOfRangeException>(() => new FixedField(FieldContent.Numeric, length));
+
+    [Fact]
+    public void Two_fields_written_the_same_way_are_equal() =>
+        new FixedField(FieldContent.Numeric, 12).ShouldBe(Amount);
+
+    private static string ReadAt(FieldDefinition field, ReadOnlySpan<byte> message, int offset) =>
+        field.Read(message, ref offset);
 
     private static string Written(FixedField field, string value)
     {

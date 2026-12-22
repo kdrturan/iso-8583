@@ -1,3 +1,4 @@
+using System.Text;
 using Iso8583;
 
 namespace Iso8583.Tests;
@@ -18,67 +19,96 @@ public sealed class BitmapTests
         Read(hex).Fields.ShouldBe(fields);
     }
 
+    // Field 1 is set by Of itself, as soon as one field is above 64.
+    [Theory]
+    [InlineData("82200000000000000400000000000000", new[] { 7, 11, 70 })]
+    [InlineData("80000000000000004000000000000000", new[] { 66 })]
+    [InlineData("80000000000000000000000000000001", new[] { 128 })]
+    [InlineData("C0000000000000000000000000000001", new[] { 2, 128 })]
+    public void Fields_above_64_need_the_secondary_bitmap(string hex, int[] fields)
+    {
+        Bitmap.Of(fields).ToString().ShouldBe(hex);
+        Read(hex).Fields.ShouldBe(fields);
+    }
+
     [Fact]
     public void Fields_come_in_the_order_of_the_message_however_they_were_given() =>
-        Bitmap.Of(49, 3, 11, 3).Fields.ShouldBe([3, 11, 49]);
+        Bitmap.Of(70, 49, 3, 11, 3).Fields.ShouldBe([3, 11, 49, 70]);
 
     [Fact]
     public void It_says_which_fields_are_there()
     {
-        var bitmap = Bitmap.Of(39);
+        var bitmap = Bitmap.Of(39, 70);
 
         bitmap.Contains(39).ShouldBeTrue();
+        bitmap.Contains(70).ShouldBeTrue();
         bitmap.Contains(38).ShouldBeFalse();
+        bitmap.Contains(102).ShouldBeFalse();
     }
 
     [Theory]
+    [InlineData(new[] { 3, 4 }, 16)]
+    [InlineData(new[] { 3, 70 }, 32)]
+    [InlineData(new int[0], 16)]
+    public void Its_length_depends_on_the_fields(int[] fields, int length) =>
+        Bitmap.Of(fields).Length.ShouldBe(length);
+
+    [Theory]
     [InlineData(0)]
-    [InlineData(1)] // the secondary bitmap, not data
-    [InlineData(65)] // a shift by -1 is a shift by 63: without a check this is field 1
+    [InlineData(1)] // says that the secondary bitmap follows; Of sets it
+    [InlineData(65)] // would say that a third bitmap follows
+    [InlineData(129)] // a shift by -1 is a shift by 127: without a check this is field 1
     [InlineData(-5)]
-    public void Only_the_fields_2_to_64_can_be_asked_for(int field)
+    public void Only_data_fields_can_be_asked_for(int field)
     {
         Should.Throw<ArgumentOutOfRangeException>(() => Bitmap.Of(field));
         Should.Throw<ArgumentOutOfRangeException>(() => default(Bitmap).Contains(field));
     }
 
     [Fact]
-    public void It_is_written_as_sixteen_ascii_hex_digits()
+    public void It_is_written_as_ascii_hex_digits()
     {
-        var buffer = new byte[18];
+        var buffer = new byte[34];
 
-        var written = Bitmap.Of(3, 4, 7, 11, 37, 38, 39, 41, 49).WriteTo(buffer);
+        var written = Bitmap.Of(7, 11, 70).WriteTo(buffer);
 
-        written.ShouldBe(16);
-        buffer.ShouldBe([.. "322000000E808000"u8, 0, 0]);
+        written.ShouldBe(32);
+        buffer.ShouldBe([.. "82200000000000000400000000000000"u8, 0, 0]);
     }
 
     [Fact]
-    public void Writing_needs_sixteen_bytes() =>
+    public void Writing_needs_the_whole_length()
+    {
         Should.Throw<ArgumentException>(() => default(Bitmap).WriteTo(new byte[15]));
+        Should.Throw<ArgumentException>(() => Bitmap.Of(70).WriteTo(new byte[31]));
+    }
 
     [Fact]
     public void Lower_case_hex_is_read_too() => Read("322000000e808000").ShouldBe(Read("322000000E808000"));
 
     [Fact]
     public void It_is_read_from_the_offset() =>
-        Bitmap.Read("0110322000000E808000000000"u8, 4).ToString().ShouldBe("322000000E808000");
+        Bitmap.Read("080082200000000000000400000000000000"u8, 4).Fields.ShouldBe([7, 11, 70]);
 
     [Theory]
     [InlineData("011032200000GE808000", 12)]
     [InlineData("0110322000000E80800 ", 19)]
+    [InlineData("08008220000000000000040000000000000Z", 35)] // in the secondary bitmap
     public void A_byte_that_is_not_hex_is_named_by_its_position_in_the_message(string message, int position) =>
         Should.Throw<MessageFormatException>(() => Bitmap.Read(Ascii(message), 4)).Position.ShouldBe(position);
 
-    [Fact]
-    public void Too_few_bytes_are_refused() =>
-        Should.Throw<MessageFormatException>(() => Bitmap.Read("0110322000000E80800"u8, 4)).Position.ShouldBe(19);
+    [Theory]
+    [InlineData("0110322000000E80800")]
+    [InlineData("080082200000000000000400")] // the secondary bitmap is cut short
+    public void A_message_that_ends_inside_a_bitmap_is_refused(string message) =>
+        Should.Throw<MessageFormatException>(() => Bitmap.Read(Ascii(message), 4)).Position.ShouldBe(message.Length);
 
     [Fact]
-    public void A_secondary_bitmap_is_refused_rather_than_read_as_data() =>
-        Should.Throw<MessageFormatException>(() => Bitmap.Read("08008220000000000000"u8, 4)).Position.ShouldBe(4);
+    public void A_third_bitmap_is_refused_rather_than_read_as_data() =>
+        Should.Throw<MessageFormatException>(() => Bitmap.Read("080082200000000000008000000000000000"u8, 4))
+            .Position.ShouldBe(20);
 
     private static Bitmap Read(string hex) => Bitmap.Read(Ascii(hex), 0);
 
-    private static byte[] Ascii(string text) => System.Text.Encoding.ASCII.GetBytes(text);
+    private static byte[] Ascii(string text) => Encoding.ASCII.GetBytes(text);
 }
