@@ -52,8 +52,8 @@ public sealed class Message
             : throw new KeyNotFoundException($"The message does not carry field {field}.");
 
     /// <summary>
-    /// Reads a whole message: the type, the bitmap, then each field the bitmap names, as the specification says. Every
-    /// byte must be used.
+    /// Reads a whole message: the type, the bitmap, then each field the bitmap names, all as the specification says.
+    /// Every byte must be used.
     /// </summary>
     /// <exception cref="MessageFormatException">
     /// The bytes are not such a message. Nothing else is thrown for any bytes: they come from a peer.
@@ -64,20 +64,22 @@ public sealed class Message
 
         var type = MessageTypeIndicator.Read(message);
         var offset = MessageTypeIndicator.Length;
-        var bitmap = Bitmap.Read(message, offset);
+        var encoding = specification.BitmapEncoding;
+        var bitmap = Bitmap.Read(message, offset, encoding);
 
         var fields = new Dictionary<int, string>();
         foreach (var field in bitmap.Fields)
         {
             if (!specification.Defines(field))
             {
-                // The hex digit that carries the field's bit: four fields to a digit, the secondary bitmap after the primary.
+                // The byte that carries the field's bit: a hex digit or a binary byte.
                 throw new MessageFormatException(
-                    $"Field {field} is in the bitmap, and not in the specification.", offset + ((field - 1) / 4));
+                    $"Field {field} is in the bitmap, and not in the specification.",
+                    offset + Bitmap.PositionOf(field, encoding));
             }
         }
 
-        offset += bitmap.Length;
+        offset += bitmap.LengthIn(encoding);
         foreach (var field in bitmap.Fields)
         {
             fields[field] = specification[field].Read(message, ref offset);
@@ -110,7 +112,7 @@ public sealed class Message
         }
 
         var offset = Type.WriteTo(destination);
-        offset += bitmap.WriteTo(destination[offset..]);
+        offset += bitmap.WriteTo(destination[offset..], specification.BitmapEncoding);
         foreach (var field in bitmap.Fields)
         {
             offset += specification[field].Write(_fields[field], destination[offset..]);

@@ -1,17 +1,24 @@
 namespace Iso8583;
 
 /// <summary>
-/// What two sides agreed on: for each field number, how the field is written. ISO 8583 is a frame, not one format;
-/// another network is another specification, and the codec does not change.
+/// What two sides agreed on: for each field number, how the field is written, and how the bitmap is written. ISO 8583
+/// is a frame, not one format; another network is another specification, and the codec does not change.
 /// </summary>
 public sealed class Specification
 {
     private readonly Dictionary<int, FieldDefinition> _fields;
 
-    /// <exception cref="ArgumentOutOfRangeException">A field number is not a data field: 2 to 128, except 65.</exception>
-    public Specification(IReadOnlyDictionary<int, FieldDefinition> fields)
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// A field number is not a data field (2 to 128, except 65), or the encoding is not one of <see cref="BitmapEncoding"/>.
+    /// </exception>
+    public Specification(
+        IReadOnlyDictionary<int, FieldDefinition> fields, BitmapEncoding bitmapEncoding = BitmapEncoding.Ascii)
     {
         ArgumentNullException.ThrowIfNull(fields);
+        if (!Enum.IsDefined(bitmapEncoding))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bitmapEncoding), bitmapEncoding, "Not a bitmap encoding.");
+        }
 
         foreach (var (number, definition) in fields)
         {
@@ -24,9 +31,10 @@ public sealed class Specification
         }
 
         _fields = new Dictionary<int, FieldDefinition>(fields);
+        BitmapEncoding = bitmapEncoding;
     }
 
-    /// <summary>The fields of ISO 8583:1987 that the lab uses, as the standard defines them.</summary>
+    /// <summary>The fields of ISO 8583:1987 that the lab uses, as the standard defines them, with an ASCII bitmap.</summary>
     public static Specification Lab1987 { get; } = new(new Dictionary<int, FieldDefinition>
     {
         [2] = new VariableField(FieldContent.Numeric, 2, 19), // PAN
@@ -45,6 +53,9 @@ public sealed class Specification
         [70] = new FixedField(FieldContent.Numeric, 3), // network management code
     });
 
+    /// <summary>How the bitmap is written.</summary>
+    public BitmapEncoding BitmapEncoding { get; }
+
     /// <summary>How the field is written.</summary>
     /// <exception cref="KeyNotFoundException">The specification does not define the field.</exception>
     public FieldDefinition this[int field] =>
@@ -53,4 +64,8 @@ public sealed class Specification
             : throw new KeyNotFoundException($"Field {field} is not in the specification.");
 
     public bool Defines(int field) => _fields.ContainsKey(field);
+
+    /// <summary>The same fields, with the bitmap written in another way. This specification does not change.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The encoding is not one of <see cref="BitmapEncoding"/>.</exception>
+    public Specification WithBitmapEncoding(BitmapEncoding encoding) => new(_fields, encoding);
 }

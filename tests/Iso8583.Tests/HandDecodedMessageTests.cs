@@ -73,8 +73,8 @@ public sealed class HandDecodedMessageTests
 
         MessageTypeIndicator.Read(message).ShouldBe(MessageTypeIndicator.Parse(mti));
         var offset = MessageTypeIndicator.Length;
-        var bitmap = Bitmap.Read(message, offset);
-        offset += bitmap.Length;
+        var bitmap = Bitmap.Read(message, offset, BitmapEncoding.Ascii);
+        offset += bitmap.LengthIn(BitmapEncoding.Ascii);
 
         var read = new Dictionary<int, string>();
         foreach (var field in bitmap.Fields)
@@ -94,7 +94,7 @@ public sealed class HandDecodedMessageTests
         var buffer = new byte[200];
 
         var offset = MessageTypeIndicator.Parse(mti).WriteTo(buffer);
-        offset += bitmap.WriteTo(buffer.AsSpan(offset));
+        offset += bitmap.WriteTo(buffer.AsSpan(offset), BitmapEncoding.Ascii);
         foreach (var field in bitmap.Fields)
         {
             offset += Specification.Lab1987[field].Write(values[field], buffer.AsSpan(offset));

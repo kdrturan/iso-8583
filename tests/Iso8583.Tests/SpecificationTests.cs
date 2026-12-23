@@ -32,6 +32,32 @@ public sealed class SpecificationTests
             new Specification(new Dictionary<int, FieldDefinition> { [field] = new FixedField(FieldContent.Numeric, 1) }));
 
     [Fact]
+    public void The_bitmap_is_written_as_ascii_unless_the_specification_says_otherwise()
+    {
+        Specification.Lab1987.BitmapEncoding.ShouldBe(BitmapEncoding.Ascii);
+        new Specification(new Dictionary<int, FieldDefinition>()).BitmapEncoding.ShouldBe(BitmapEncoding.Ascii);
+    }
+
+    [Fact]
+    public void Another_bitmap_encoding_is_another_specification_with_the_same_fields()
+    {
+        var binary = Specification.Lab1987.WithBitmapEncoding(BitmapEncoding.Binary);
+
+        binary.BitmapEncoding.ShouldBe(BitmapEncoding.Binary);
+        binary[2].ShouldBe(Specification.Lab1987[2]);
+        binary.Defines(43).ShouldBeFalse();
+        Specification.Lab1987.BitmapEncoding.ShouldBe(BitmapEncoding.Ascii);
+    }
+
+    [Fact]
+    public void Only_known_bitmap_encodings_are_taken()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => Specification.Lab1987.WithBitmapEncoding((BitmapEncoding)2));
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            new Specification(new Dictionary<int, FieldDefinition>(), (BitmapEncoding)(-1)));
+    }
+
+    [Fact]
     public void Changing_the_dictionary_afterwards_changes_nothing()
     {
         var fields = new Dictionary<int, FieldDefinition> { [3] = new FixedField(FieldContent.Numeric, 6) };
