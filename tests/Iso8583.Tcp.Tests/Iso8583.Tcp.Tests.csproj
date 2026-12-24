@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Iso8583.Tcp\Iso8583.Tcp.csproj" />
+  </ItemGroup>
+</Project>

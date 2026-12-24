@@ -1,8 +1,11 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Iso8583/Iso8583.csproj" />
+    <Project Path="src/Iso8583.Tcp/Iso8583.Tcp.csproj" />
+    <Project Path="src/Iso8583.Echo/Iso8583.Echo.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Iso8583.Tests/Iso8583.Tests.csproj" />
+    <Project Path="tests/Iso8583.Tcp.Tests/Iso8583.Tcp.Tests.csproj" />
   </Folder>
 </Solution>
