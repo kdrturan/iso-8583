@@ -1,10 +1,10 @@
-# ISO 8583 Lab
+# ISO 8583
 
 An ISO 8583 codec and a TCP echo server and client, written from scratch in .NET 10 to learn how card messages look byte by byte, and then compared with NetCore8583.
 
 ISO 8583 is the message format banks, card networks and terminals use for card payments: an authorization request (`0100`) goes from the acquirer through a switch to the issuer, and the answer (`0110`) comes back with a response code. This lab reads and writes those messages, sends them over TCP, and checks the result against an established library.
 
-> Status: done, in eight steps (L.1 to L.8). 255 tests. Local only.
+> Status: done, in eight steps (L.1 to L.8), 18 to 25 December 2026. 255 tests.
 
 ## What a message looks like
 
@@ -88,3 +88,7 @@ What the lab found is in [docs/report.md](docs/report.md).
 ## Built with
 
 .NET 10, xUnit v3, Shouldly. Warnings fail the build, and code style is checked in it. NetCore8583 2.5.1 is used by the comparison tests alone.
+
+## License
+
+[MIT](LICENSE)
