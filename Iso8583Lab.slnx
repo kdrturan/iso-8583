@@ -7,5 +7,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Iso8583.Tests/Iso8583.Tests.csproj" />
     <Project Path="tests/Iso8583.Tcp.Tests/Iso8583.Tcp.Tests.csproj" />
+    <Project Path="tests/Iso8583.Comparison.Tests/Iso8583.Comparison.Tests.csproj" />
   </Folder>
 </Solution>

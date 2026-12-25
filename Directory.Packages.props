@@ -9,4 +9,8 @@
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
     <PackageVersion Include="Shouldly" Version="4.3.0" />
   </ItemGroup>
+
+  <ItemGroup Label="Comparison">
+    <PackageVersion Include="NetCore8583" Version="2.5.1" />
+  </ItemGroup>
 </Project>
